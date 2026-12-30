@@ -1,0 +1,26 @@
+# Local environments and generated files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pytest_cache/
+build/
+dist/
+*.spec
+.env*
+*.log
+*.db
+*.sqlite*
+.subgrab/
+config.toml
+*.part
+*.ass
+*.srt
+*.vtt
+*.m3u8
+*.json
+Fonts/
+urls.txt
+.DS_Store
+Thumbs.db
