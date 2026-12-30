@@ -6,7 +6,13 @@
 
 Download subtitle tracks by episode and language, convert local subtitles, and collect the fonts used by ASS styles. The terminal app, desktop queue, converters and offline tests all live in **[SubGrab.py](SubGrab.py)**.
 
-## Quick start
+## Windows download
+
+**[Download SubGrab 2.0.0 for Windows x64](https://github.com/shridhuu/SubGrab/releases/download/v2.0.0/SubGrab-2.0.0-windows-x64.zip)** · [Checksums and release notes](https://github.com/shridhuu/SubGrab/releases/latest)
+
+Extract the ZIP. Double-click `SubGrab.exe` for guided prompts or run `.\SubGrab.exe --gui` in PowerShell for the desktop queue. For Youku and WeTV, run `.\SubGrab.exe --install-browser` once first. The executable is unsigned and includes the Python runtime. Matching source and third-party notices are in the archive.
+
+## Run from source
 
 Use Python 3.11 or newer. In Windows PowerShell, run these commands from the directory where you want to keep SubGrab.
 
