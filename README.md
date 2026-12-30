@@ -10,9 +10,18 @@ Download subtitle tracks by episode and language, convert local subtitles, and c
 
 ## Windows download
 
-**[Download SubGrab 1.0.0 for Windows x64](https://github.com/shridhuu/SubGrab/releases/download/v1.0.0/SubGrab-1.0.0-windows-x64.zip)** · [Checksums and release notes](https://github.com/shridhuu/SubGrab/releases/latest)
+**[Download SubGrab 1.0.1 for Windows x64](https://github.com/shridhuu/SubGrab/releases/download/v1.0.1/SubGrab-1.0.1-windows-x64.zip)** · [Checksums and release notes](https://github.com/shridhuu/SubGrab/releases/latest)
 
-Extract the ZIP. Double-click `SubGrab.exe` for guided prompts or run `.\SubGrab.exe --gui` in PowerShell for the desktop queue. For Youku and WeTV, run `.\SubGrab.exe --install-browser` once first. The executable is unsigned and includes the Python runtime. Matching source and third-party notices are in the archive.
+Extract the ZIP. Double-click `SubGrab.exe` for guided prompts or run `.\SubGrab.exe --gui` in PowerShell for the desktop queue. The executable is unsigned and includes the Python runtime. Matching source and third-party notices are in the archive.
+
+**Upgrading from 1.0.0** — Open the new EXE. If the old one reported a missing browser in a temporary `_MEI` folder, the new version will reuse a matching Chromium installation in your Playwright cache. Guided mode offers to install Chromium if needed. For desktop or unattended use, run `.\SubGrab.exe --install-browser` once if Chromium is missing. Check startup anytime with `.\SubGrab.exe --check-browser`.
+
+### Download your first episode
+
+1. Paste a Youku, WeTV or Bilibili.tv play URL and press Enter.
+2. Check the language list. Enter a code such as `en`, several codes such as `en,chs`, or `all`. Press Enter for English.
+3. Enter an episode number such as `1`, a range such as `1-5`, or a list such as `1-5,8`. Press Enter for every available episode.
+4. Review the episode count and languages, then press Enter to confirm or type `n` to cancel.
 
 ## Run from source
 

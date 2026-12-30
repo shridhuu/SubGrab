@@ -57,7 +57,7 @@ try:
 except ImportError:
     TTCollection = TTFont = None
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 AUTHOR = "Shridhuu"
 AUTHOR_URL = "https://github.com/shridhuu"
 COMMUNITY = "Shridhuu’s Crib"
@@ -3042,8 +3042,64 @@ def external_info(url):
     ), tracks
 
 
+def configure_browser_cache():
+    """Use the same persistent Playwright cache for installation and launch."""
+    if not getattr(sys, "frozen", False):
+        return
+    if os.environ.get("PLAYWRIGHT_BROWSERS_PATH") not in (None, "", "0"):
+        return
+    # Playwright otherwise forces a frozen app to use its temporary extraction folder.
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Caches"
+    else:
+        base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(base / "ms-playwright")
+
+
+def install_browser():
+    from playwright._impl._driver import compute_driver_executable
+
+    configure_browser_cache()
+    return subprocess.call(
+        [*compute_driver_executable(), "install", "chromium", "--only-shell"],
+        env={**os.environ, "PLAYWRIGHT_SKIP_BROWSER_GC": "1"},
+    )
+
+
+async def launch_browser(pw, interactive):
+    from playwright.async_api import Error as PlaywrightError
+
+    async def launch(**opts):
+        return await pw.chromium.launch(
+            headless=True, args=["--autoplay-policy=no-user-gesture-required"], **opts
+        )
+
+    try:
+        return await launch()
+    except PlaywrightError as exc:
+        if "Executable doesn't exist" not in str(exc):
+            raise
+    # The matching full Playwright Chromium can run headless without a separate shell.
+    if Path(pw.chromium.executable_path).is_file():
+        return await launch(channel="chromium")
+    command = "SubGrab.exe" if getattr(sys, "frozen", False) else "python SubGrab.py"
+    hint = f"Chromium is missing. Run {command} --install-browser once, then retry."
+    if not interactive or not Confirm.ask(
+        "WeTV and Youku need Chromium. Download it now for this user?",
+        default=True,
+        console=console,
+    ):
+        raise RuntimeError(hint)
+    if await asyncio.to_thread(install_browser):
+        raise RuntimeError("Browser setup failed. " + hint)
+    return await launch()
+
+
 class Provider:
-    def __init__(self, args, history, session, stack):
+    def __init__(self, args, history, session, stack, interactive=False):
+        self.interactive = interactive
         self.args, self.history, self.session, self.stack = (
             args,
             history,
@@ -3063,10 +3119,9 @@ class Provider:
             raise ValueError(
                 "Install playwright and run python -m playwright install chromium"
             ) from exc
+        configure_browser_cache()
         pw = await self.stack.enter_async_context(async_playwright())
-        browser = await pw.chromium.launch(
-            headless=True, args=["--autoplay-policy=no-user-gesture-required"]
-        )
+        browser = await launch_browser(pw, self.interactive)
         self.stack.push_async_callback(browser.close)
         ua = f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{browser.version} Safari/537.36"
         self.session.headers["User-Agent"] = ua
@@ -3587,6 +3642,106 @@ def episode_numbers(spec, available):
     return sorted(available.intersection(wanted)), sorted(set(wanted) - available)
 
 
+def show_series_info(series):
+    info = new_table()
+    info.add_column("Series", ratio=3, style=f"bold {C_FILE}")
+    info.add_column("Site", width=10, style=C_HINT)
+    info.add_column("Discovered", ratio=2, style=C_TRACKS)
+    info.add_column("Available / Total", ratio=2, style=C_HINT)
+    info.add_column("Sources", ratio=3, style=C_HINT)
+    vip = sum(ep.vip for ep in series.episodes)
+    info.add_row(
+        Text(series.series_title),
+        series.platform.upper(),
+        f"{len(series.episodes)} ep(s)" + (f" ({vip} VIP)" if vip else ""),
+        f"{series.available_count or '?'} / {series.expected_count or '?'}",
+        Text(", ".join(series.sources)),
+    )
+    console.print(Rule("Series Info", style=C_RULE))
+    console.print(info)
+    console.print(Rule(style=C_RULE))
+
+
+def ask_languages(ep, tracks, skip_mt):
+    if ep.platform == "direct":
+        console.print(
+            "Enter a language code to label this file. Press Enter for English."
+        )
+    else:
+        if tracks:
+            human = [code for code in tracks if not code.endswith(" (MT)")]
+            mt = [code[:-5] for code in tracks if code.endswith(" (MT)")]
+            console.print(
+                Text(
+                    f"Tracks on EP{ep.number}  "
+                    + (", ".join(human) or "No human tracks"),
+                    style=C_TRACKS,
+                )
+            )
+            if mt:
+                console.print(
+                    Text(
+                        (
+                            "Machine translations (excluded)  "
+                            if skip_mt
+                            else "Machine translations  "
+                        )
+                        + ", ".join(mt),
+                        style=C_HINT,
+                    )
+                )
+        else:
+            console.print("Common codes  en, chs, cht, ja, kr, th, id, vi, es, po, ar")
+        console.print(
+            "Choose one code (en), several (en,chs), or all. Press Enter for English."
+        )
+    while True:
+        langs = parse_langs_input(
+            Prompt.ask("Language(s)", default="en", console=console)
+        )
+        if langs and all(
+            LANG_PATTERN.fullmatch(code) and code[0].isalpha() for code in langs
+        ):
+            if ep.platform != "direct" or len(langs) == 1:
+                return langs
+        console.print("Enter a valid language code, for example en.", style="yellow")
+
+
+def ask_episodes(numbers):
+    lo, hi = min(numbers), max(numbers)
+    available = (
+        f"{lo}-{hi}"
+        if len(numbers) == hi - lo + 1 and lo != hi
+        else ", ".join(map(str, sorted(numbers)))
+    )
+    console.print(f"\nEpisodes available  [bold]{available}[/] ({len(numbers)} total)")
+    if len(numbers) >= 4:
+        ordered = sorted(numbers)
+        end = ordered[min(11, len(numbers) - 2)]
+        if end - lo + 1 == min(12, len(numbers) - 1):
+            console.print(
+                f"Pick one ({lo}), a range ({lo}-{end}), or a list ({lo}-{end},{hi}). Press Enter for all."
+            )
+        else:
+            console.print(
+                f"Pick one ({lo}) or several ({lo},{hi}). Press Enter for all."
+            )
+    else:
+        console.print(f"Pick an episode ({lo}) or press Enter for all.")
+    while True:
+        spec = Prompt.ask("Episodes", default="all", console=console)
+        try:
+            picked, missing = episode_numbers(spec, numbers)
+        except ValueError:
+            picked, missing = [], []
+        if picked and not missing:
+            return spec
+        console.print(
+            "Choose only available episode numbers, or press Enter for all.",
+            style="yellow",
+        )
+
+
 async def workflow(source, args, history, controls, interactive):
     start = time.monotonic()
     jobs = []
@@ -3595,19 +3750,68 @@ async def workflow(source, args, history, controls, interactive):
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     ) as session:
         async with contextlib.AsyncExitStack() as stack:
-            provider = Provider(args, history, session, stack)
-            series, url = await provider.discover(source)
-            console.print(
-                Panel(
-                    Text(
-                        f"{series.series_title}  |  {series.platform}  |  {len(series.episodes)} episodes  |  {', '.join(series.sources)}"
-                    ),
-                    title=f"SubGrab {VERSION}",
-                )
-            )
+            provider = Provider(args, history, session, stack, interactive)
+            with console.status("Fetching series info...", spinner="dots"):
+                series, url = await provider.discover(source)
+            show_series_info(series)
             numbers = {ep.number for ep in series.episodes}
+
+            async def row(ep):
+                if (
+                    series.platform in ("youku", "wetv", "bilibili")
+                    and not args.new_only
+                ):
+                    cached = history.get("languages:" + ep.url, args.cache_minutes * 60)
+                    if cached is not None:
+                        return cached
+                _, tracks = await provider.tracks(ep)
+                return [
+                    t.code + (" (MT)" if t.auto_translation else "") for t in tracks
+                ]
+
+            langs = parse_langs_input(args.lang or "en")
+            if interactive and not args.lang and not args.list_tracks:
+                probe = series.episodes[0]
+                if args.episodes:
+                    wanted, _ = episode_numbers(args.episodes, numbers)
+                    if not wanted:
+                        raise ValueError("No selected episodes were discovered")
+                    probe = next(ep for ep in series.episodes if ep.number == wanted[0])
+                sample = []
+                if series.platform != "direct":
+                    if series.platform in ("youku", "wetv") and (
+                        args.new_only
+                        or history.get(
+                            "languages:" + probe.url, args.cache_minutes * 60
+                        )
+                        is None
+                    ):
+                        await provider.browser()
+                    with console.status(
+                        "Checking available subtitle languages...", spinner="dots"
+                    ):
+                        try:
+                            sample = await row(probe)
+                        except (
+                            RuntimeError,
+                            TimeoutError,
+                            requests.RequestException,
+                        ) as exc:
+                            console.print(
+                                Text(
+                                    "Could not preview tracks. " + safe_error(exc),
+                                    style="yellow",
+                                )
+                            )
+                langs = ask_languages(probe, sample, args.no_mt)
+            if not langs or not all(LANG_PATTERN.fullmatch(code) for code in langs):
+                raise ValueError("Invalid language code")
+            if args.legacy_names and (len(langs) != 1 or "all" in langs):
+                raise ValueError("--legacy-names requires one language")
             spec = args.episodes or (
-                Prompt.ask("Episodes", default="all") if interactive else "all"
+                ask_episodes(numbers)
+                if interactive and series.platform != "direct"
+                else "all"
             )
             picked, missing = episode_numbers(spec, numbers)
             if not picked:
@@ -3623,34 +3827,19 @@ async def workflow(source, args, history, controls, interactive):
                 )
             if missing:
                 console.print("Missing requested episodes", missing)
-            if args.list_tracks or (interactive and not args.lang):
-                probe = episodes if args.list_tracks else episodes[:1]
+            if args.list_tracks:
                 if series.platform in ("youku", "wetv") and (
                     args.new_only
                     or any(
                         history.get("languages:" + ep.url, args.cache_minutes * 60)
                         is None
-                        for ep in probe
+                        for ep in episodes
                     )
                 ):
                     await provider.browser()
-
-                async def row(ep):
-                    key = "languages:" + ep.url
-                    cached = (
-                        history.get(key, args.cache_minutes * 60)
-                        if series.platform in ("youku", "wetv", "bilibili")
-                        and not args.new_only
-                        else None
-                    )
-                    if cached is not None:
-                        return cached
-                    _, tracks = await provider.tracks(ep)
-                    return [
-                        t.code + (" (MT)" if t.auto_translation else "") for t in tracks
-                    ]
-
-                if args.list_tracks:
+                with console.status(
+                    "Checking available subtitle languages...", spinner="dots"
+                ):
                     rows = await asyncio.gather(
                         *(row(ep) for ep in episodes), return_exceptions=True
                     )
@@ -3700,22 +3889,12 @@ async def workflow(source, args, history, controls, interactive):
                             r if isinstance(r, list) else safe_error(r) for r in rows
                         ],
                     }
-                console.print(
-                    Text(
-                        f"EP{picked[0]} languages: " + ", ".join(await row(episodes[0]))
-                    )
-                )
-            langs = parse_langs_input(
-                args.lang
-                or (Prompt.ask("Languages", default="en") if interactive else "en")
-            )
-            if not langs or not all(LANG_PATTERN.fullmatch(code) for code in langs):
-                raise ValueError("Invalid language code")
-            if args.legacy_names and (len(langs) != 1 or "all" in langs):
-                raise ValueError("--legacy-names requires one language")
             if interactive and not Confirm.ask(
-                f"Download {len(episodes)} episode(s)?", default=True
+                f"\nDownload [bold]{len(episodes)}[/] {'episode' if len(episodes) == 1 else 'episodes'} in [bold]{', '.join(langs)}[/]?",
+                default=True,
+                console=console,
             ):
+                console.print("[yellow]Cancelled.[/]")
                 return {"series": series.series_title, "status": "Cancelled"}
             if (
                 series.platform == "direct"
@@ -3744,6 +3923,25 @@ async def workflow(source, args, history, controls, interactive):
                     )
                 ):
                     await provider.browser()
+                if (
+                    not args.pipe_controls
+                    and os.name == "nt"
+                    and sys.stdin
+                    and sys.stdin.isatty()
+                ):
+                    console.print(
+                        "P pause/resume   S skip   R retry failed   L log   Q stop",
+                        style=C_HINT,
+                    )
+                    # Never let msvcrt consume input intended for Rich prompts.
+                    monitor = asyncio.create_task(controls.monitor(False))
+
+                    async def stop_monitor():
+                        monitor.cancel()
+                        with contextlib.suppress(asyncio.CancelledError):
+                            await monitor
+
+                    stack.push_async_callback(stop_monitor)
                 async with httpx.AsyncClient(
                     follow_redirects=True,
                     timeout=args.timeout,
@@ -3990,6 +4188,7 @@ def parser_for(argv):
         "history": "Show previous runs",
         "init-config": "Create a starter preferences file",
         "install-browser": "Install Playwright Chromium for Youku and WeTV",
+        "check-browser": "Check Chromium startup without contacting a website",
         "gui": "Open desktop queue",
         "external": "Use optional yt-dlp for public captions",
         "self-test": "Run offline regression tests",
@@ -4061,6 +4260,7 @@ def parser_for(argv):
 
 async def run(args, history, interactive):
     if not args.pipe_controls:
+        console.print(Rule(f"SubGrab {VERSION}", style=C_RULE))
         credits = Text("Created by ")
         credits.append(AUTHOR, style=f"bold cyan link {AUTHOR_URL}")
         credits.append(f"  ·  {COMMUNITY}  ")
@@ -4090,6 +4290,10 @@ async def run(args, history, interactive):
             if l.strip() and not l.lstrip().startswith("#")
         ]
     else:
+        if not args.url:
+            console.print(
+                "Paste a Youku, WeTV or Bilibili.tv episode URL, or enter a subtitle file path."
+            )
         sources = [
             args.url or Prompt.ask("Episode URL or subtitle file", console=console)
         ]
@@ -4097,7 +4301,9 @@ async def run(args, history, interactive):
         raise ValueError("No sources supplied")
     reports = []
     controls = Controls()
-    monitor = asyncio.create_task(controls.monitor(args.pipe_controls))
+    monitor = (
+        asyncio.create_task(controls.monitor(True)) if args.pipe_controls else None
+    )
     try:
         for source in sources:
             if controls.stop:
@@ -4121,9 +4327,10 @@ async def run(args, history, interactive):
                     json.dumps(reports, ensure_ascii=False, indent=2).encode(),
                 )
     finally:
-        monitor.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await monitor
+        if monitor:
+            monitor.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await monitor
     if controls.stop:
         return 130
     return 0 if all(r["status"] in ("Done", "Cancelled") for r in reports) else 2
@@ -4328,6 +4535,46 @@ def self_test():
     vtt = b"WEBVTT\n\n00:00:01.000 --> 00:00:02.000 align:start\n<c.yellow>Hello</c>\n"
 
     class Regression(unittest.TestCase):
+        def test_frozen_browser_cache(self):
+            with patch.object(sys, "frozen", True, create=True), patch.dict(os.environ):
+                os.environ.pop("PLAYWRIGHT_BROWSERS_PATH", None)
+                configure_browser_cache()
+                cache = Path(os.environ["PLAYWRIGHT_BROWSERS_PATH"])
+                self.assertEqual(cache.name, "ms-playwright")
+                if sys.platform == "win32":
+                    self.assertEqual(
+                        cache, Path(os.environ["LOCALAPPDATA"]) / "ms-playwright"
+                    )
+                os.environ["PLAYWRIGHT_BROWSERS_PATH"] = "custom-cache"
+                configure_browser_cache()
+                self.assertEqual(os.environ["PLAYWRIGHT_BROWSERS_PATH"], "custom-cache")
+
+        def test_guided_prompts(self):
+            ep = Episode(1, "vid", "https://example.org", "EP1", platform="wetv")
+            output = io.StringIO()
+            with (
+                patch.object(
+                    sys.modules[__name__], "console", Console(file=output, width=120)
+                ),
+                patch.object(
+                    Prompt,
+                    "ask",
+                    side_effect=["1", "en,chs", "99", "invalid", "1-3,15"],
+                ),
+            ):
+                self.assertEqual(
+                    ask_languages(ep, ["en", "chs", "ja (MT)"], False), ["en", "chs"]
+                )
+                self.assertEqual(ask_episodes(set(range(1, 16))), "1-3,15")
+            for hint in (
+                "Tracks on EP1",
+                "Machine translations",
+                "1-12,15",
+                "Enter for all",
+                "Enter for English",
+            ):
+                self.assertIn(hint, output.getvalue())
+
         def test_language_filters(self):
             mt = SubtitleTrack("en", "English", "x", True)
             human = replace(mt, auto_translation=False)
@@ -4498,6 +4745,23 @@ def self_test():
         return int(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
 
 
+async def check_browser():
+    from playwright.async_api import async_playwright
+
+    configure_browser_cache()
+    async with async_playwright() as pw:
+        browser = await launch_browser(pw, False)
+        try:
+            page = await browser.new_page()
+            await page.set_content("<title>SubGrab</title>")
+            if await page.title() != "SubGrab":
+                raise RuntimeError("Chromium did not load the local test page")
+            console.print(f"Chromium {browser.version} is ready.")
+        finally:
+            await browser.close()
+    return 0
+
+
 def main():
     global REQUEST_TIMEOUT
     if sys.stdout and hasattr(sys.stdout, "reconfigure"):
@@ -4507,11 +4771,13 @@ def main():
     if args.self_test:
         return self_test()
     if args.install_browser:
-        from playwright._impl._driver import compute_driver_executable
-
-        return subprocess.call(
-            [*compute_driver_executable(), "install", "chromium", "--only-shell"]
-        )
+        return install_browser()
+    if args.check_browser:
+        try:
+            return asyncio.run(check_browser())
+        except Exception as exc:
+            console.print(Text(safe_error(exc), style="red"))
+            return 1
     if args.gui:
         desktop(args)
         return 0

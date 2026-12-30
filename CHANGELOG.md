@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.1
+
+- The Windows executable looks for Chromium in the same persistent Playwright cache used by the installer and Python. Existing compatible installations are reused.
+- Guided mode offers to install Chromium when needed. Run `--check-browser` to verify startup with a local page.
+- Restored the series table, language preview, language and episode examples, retry prompts and download confirmation. Language selection comes before episode selection.
+- Windows shortcut keys are active only during downloads so they cannot consume answers at the prompts.
+- Added a Windows build check that installs Chromium and launches it from a separate invocation of the packaged executable.
+
 ## 1.0.0
 
 First public release of the single-script application.
