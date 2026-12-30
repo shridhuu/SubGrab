@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-# Copyright (C) 2026 shridhuu
+# Copyright (C) 2026 Shridhuu
 """SubGrab — single-file subtitle downloader, converter and font manager."""
 
 from __future__ import annotations
@@ -58,6 +58,10 @@ except ImportError:
     TTCollection = TTFont = None
 
 VERSION = "1.0.0"
+AUTHOR = "Shridhuu"
+AUTHOR_URL = "https://github.com/shridhuu"
+COMMUNITY = "Shridhuu’s Crib"
+DISCORD_URL = "https://discord.gg/nZwpEP78SG"
 STATE_DIR = Path(os.getenv("SUBGRAB_HOME", str(Path.home() / ".subgrab"))).expanduser()
 LOGGER = logging.getLogger("subgrab")
 LOGGER.addHandler(logging.NullHandler())
@@ -3917,6 +3921,7 @@ def parser_for(argv):
     p = argparse.ArgumentParser(
         prog="SubGrab",
         description="Download, verify and convert subtitles.",
+        epilog=f"Created by {AUTHOR}  |  {COMMUNITY} on Discord  {DISCORD_URL}",
         parents=[pre],
     )
     p.add_argument("--version", action="version", version="SubGrab " + VERSION)
@@ -4055,6 +4060,12 @@ def parser_for(argv):
 
 
 async def run(args, history, interactive):
+    if not args.pipe_controls:
+        credits = Text("Created by ")
+        credits.append(AUTHOR, style=f"bold cyan link {AUTHOR_URL}")
+        credits.append(f"  ·  {COMMUNITY}  ")
+        credits.append(DISCORD_URL, style=f"underline link {DISCORD_URL}")
+        console.print(credits)
     if args.history:
         history.show()
         return 0
@@ -4120,6 +4131,7 @@ async def run(args, history, interactive):
 
 def desktop(defaults):
     import tkinter as tk
+    import webbrowser
     from tkinter import filedialog, ttk
 
     root = tk.Tk()
@@ -4182,6 +4194,14 @@ def desktop(defaults):
         state="disabled",
     )
     output.grid(row=6, column=0, columnspan=4, sticky="nsew")
+    footer = ttk.Frame(main)
+    footer.grid(row=7, column=0, columnspan=4, sticky="ew", pady=(10, 0))
+    ttk.Label(footer, text=f"Created by {AUTHOR}").pack(side="left")
+    ttk.Button(
+        footer,
+        text=f"Join {COMMUNITY} on Discord",
+        command=lambda: webbrowser.open_new_tab(DISCORD_URL),
+    ).pack(side="right")
     events = queue.Queue()
     proc = None
 

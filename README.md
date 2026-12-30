@@ -1,5 +1,7 @@
 # SubGrab
 
+Created by **[Shridhuu](https://github.com/shridhuu)** · [Join Shridhuu’s Crib on Discord](https://discord.gg/nZwpEP78SG)
+
 [![Checks](https://github.com/shridhuu/SubGrab/actions/workflows/checks.yml/badge.svg)](https://github.com/shridhuu/SubGrab/actions/workflows/checks.yml)
 [![License GPLv3](https://img.shields.io/badge/license-GPLv3-blue)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776ab)
