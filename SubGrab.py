@@ -57,7 +57,7 @@ try:
 except ImportError:
     TTCollection = TTFont = None
 
-VERSION = "2.0.0"
+VERSION = "1.0.0"
 STATE_DIR = Path(os.getenv("SUBGRAB_HOME", str(Path.home() / ".subgrab"))).expanduser()
 LOGGER = logging.getLogger("subgrab")
 LOGGER.addHandler(logging.NullHandler())

@@ -8,7 +8,7 @@ Download subtitle tracks by episode and language, convert local subtitles, and c
 
 ## Windows download
 
-**[Download SubGrab 2.0.0 for Windows x64](https://github.com/shridhuu/SubGrab/releases/download/v2.0.0/SubGrab-2.0.0-windows-x64.zip)** · [Checksums and release notes](https://github.com/shridhuu/SubGrab/releases/latest)
+**[Download SubGrab 1.0.0 for Windows x64](https://github.com/shridhuu/SubGrab/releases/download/v1.0.0/SubGrab-1.0.0-windows-x64.zip)** · [Checksums and release notes](https://github.com/shridhuu/SubGrab/releases/latest)
 
 Extract the ZIP. Double-click `SubGrab.exe` for guided prompts or run `.\SubGrab.exe --gui` in PowerShell for the desktop queue. For Youku and WeTV, run `.\SubGrab.exe --install-browser` once first. The executable is unsigned and includes the Python runtime. Matching source and third-party notices are in the archive.
 
@@ -143,7 +143,7 @@ python -m PyInstaller --onefile --console --name SubGrab SubGrab.py
 
 The offline suite uses synthetic subtitles and mocked HTTP responses. It does not verify live provider availability. Chromium is installed separately. To contribute, include a small, anonymized regression case in `self_test()` and keep the application in a single script.
 
-See the [changelog](CHANGELOG.md) for migration notes and the [contribution guide](CONTRIBUTING.md) for bug reports.
+See the [changelog](CHANGELOG.md) for release notes and the [contribution guide](CONTRIBUTING.md) for bug reports.
 
 ## License
 
